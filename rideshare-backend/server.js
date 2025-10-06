@@ -4,6 +4,8 @@ const admin = require('firebase-admin');
 const { GeoCollectionReference, GeoFirestore } = require('geofirestore');
 const axios = require('axios');
 const Joi = require('joi');
+const OpenAI = require('openai');
+const stripe = require('stripe');
 
 require('dotenv').config();
 
@@ -21,6 +23,12 @@ if (!serviceAccountPath) {
 }
 const serviceAccount = require(serviceAccountPath);
 
+// Check for Firebase Database URL
+if (!process.env.FIREBASE_DATABASE_URL) {
+  console.error('FIREBASE_DATABASE_URL not set in .env');
+  process.exit(1);
+}
+
 admin.initializeApp({
   credential: admin.credential.cert({
     type: process.env.FIREBASE_TYPE,
@@ -33,10 +41,12 @@ admin.initializeApp({
     auth_provider_x509_cert_url: process.env.FIREBASE_AUTH_PROVIDER_X509_CERT_URL,
     client_x509_cert_url: process.env.FIREBASE_CLIENT_X509_CERT_URL,
   }),
+  databaseURL: process.env.FIREBASE_DATABASE_URL // Added to fix Realtime Database URL error
 });
 
 const firestore = admin.firestore();
 const geoFirestore = new GeoFirestore(firestore);
+const realtimeDb = admin.database();
 
 // Collections
 const ridesCollection = geoFirestore.collection('rides');
@@ -44,6 +54,8 @@ const usersCollection = firestore.collection('users');
 const rideRequestsCollection = firestore.collection('rideRequests');
 
 const GOOGLE_MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const stripeInstance = stripe(process.env.STRIPE_SECRET_KEY);
 
 // Middleware: Verify Firebase ID token
 async function authenticate(req, res, next) {
@@ -125,6 +137,18 @@ app.post('/signup', async (req, res) => {
   }
 });
 
+// Get profile
+app.get('/profile', authenticate, async (req, res) => {
+  try {
+    const userId = req.user.uid;
+    const userDoc = await usersCollection.doc(userId).get();
+    if (!userDoc.exists) return res.status(404).json({ error: 'Profile not found' });
+    res.json(userDoc.data());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Profile update
 app.put('/profile', authenticate, async (req, res) => {
   const schema = Joi.object({
@@ -138,7 +162,8 @@ app.put('/profile', authenticate, async (req, res) => {
         model: Joi.string().required(),
         licensePlate: Joi.string().required()
       }).optional()
-    })
+    }),
+    fcmToken: Joi.string().optional()  // For notifications
   });
   const { error, value } = schema.validate(req.body);
   if (error) return res.status(400).json({ error: error.details[0].message });
@@ -233,6 +258,24 @@ app.get('/rides/search', authenticate, async (req, res) => {
   }
 });
 
+// Natural language search for rides (using LLM)
+app.post('/rides/natural-search', authenticate, async (req, res) => {
+  try {
+    const { query } = req.body;  // e.g., "rides from NYC to Boston tomorrow"
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4o-mini',
+      messages: [{ role: 'system', content: 'Parse ride query to JSON: { lat: num, lng: num, radiusKm: num, minSeats: num, time: ISO string }' },
+                   { role: 'user', content: query }]
+    });
+    const params = JSON.parse(completion.choices[0].message.content);
+    // Call /rides/search internally
+    const searchRes = await axios.get(`http://localhost:${PORT}/rides/search`, { params });  // Internal call
+    res.json(searchRes.data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Request to join a ride (rider)
 app.post('/rides/:rideId/request', authenticate, async (req, res) => {
   const schema = Joi.object({
@@ -263,10 +306,37 @@ app.post('/rides/:rideId/request', authenticate, async (req, res) => {
       createdAt: admin.firestore.FieldValue.serverTimestamp()
     });
 
-    // TODO: Send FCM notification to driver
+    realtimeDb.ref(`rides/${rideId}/requests`).push({ riderId: userId, status: 'pending' });
+
+    // Send FCM notification to driver
+    const messaging = admin.messaging();
+    const driverDoc = await usersCollection.doc(rideDoc.data().driverId).get();
+    if (driverDoc.data().fcmToken) {
+      await messaging.send({ token: driverDoc.data().fcmToken, notification: { title: 'New Request', body: 'A rider requested your ride!' } });
+    }
+
     return res.json({ requestId: requestDoc.id });
   } catch (err) {
     console.error('Request ride error:', err);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Get all requests for a ride (driver)
+app.get('/rides/:rideId/requests', authenticate, async (req, res) => {
+  try {
+    const userId = req.user.uid;
+    const { rideId } = req.params;
+    const rideDoc = await ridesCollection.doc(rideId).get();
+    if (!rideDoc.exists) return res.status(404).json({ error: 'Ride not found' });
+    if (rideDoc.data().driverId !== userId) {
+      return res.status(403).json({ error: 'Only the driver can view requests' });
+    }
+    const snapshot = await rideRequestsCollection.where('rideId', '==', rideId).get();
+    const results = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    res.json({ count: results.length, results });
+  } catch (err) {
+    console.error('Get requests error:', err);
     return res.status(500).json({ error: 'Server error' });
   }
 });
@@ -299,18 +369,40 @@ app.post('/rides/:rideId/requests/:requestId/respond', authenticate, async (req,
     };
     await reqRef.update(updates);
 
+    realtimeDb.ref(`rides/${rideId}/requests/${requestId}`).update({ status: updates.status });
+
     if (action === 'accept') {
       await rideDocRef.update({
         riders: admin.firestore.FieldValue.arrayUnion(reqDoc.data().riderId),
         availableSeats: admin.firestore.FieldValue.increment(-reqDoc.data().seatsRequested)
       });
-      // TODO: Send FCM notification to rider
+      // Send FCM notification to rider
+      const messaging = admin.messaging();
+      const riderDoc = await usersCollection.doc(reqDoc.data().riderId).get();
+      if (riderDoc.data().fcmToken) {
+        await messaging.send({ token: riderDoc.data().fcmToken, notification: { title: 'Request Accepted', body: 'Your ride request was accepted!' } });
+      }
     }
 
     return res.json({ ok: true, action });
   } catch (err) {
     console.error('Respond error:', err);
     return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Pay for ride
+app.post('/rides/:rideId/pay', authenticate, async (req, res) => {
+  try {
+    const { rideId } = req.params;
+    const paymentIntent = await stripeInstance.paymentIntents.create({
+      amount: 1000,  // $10 (adjust based on routeInfo.distance)
+      currency: 'usd',
+      metadata: { rideId }
+    });
+    res.json({ clientSecret: paymentIntent.client_secret });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

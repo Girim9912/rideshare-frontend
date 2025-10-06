@@ -1,47 +1,56 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { useNavigate } from 'react-router-dom';
 
+const schema = z.object({
+  email: z.string().email('Invalid email'),
+  password: z.string().min(6, 'Password must be at least 6 characters')
+});
+
 function Login() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
+  const { register, handleSubmit, formState: { errors } } = useForm({
+    resolver: zodResolver(schema)
+  });
   const navigate = useNavigate();
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
+  const onSubmit = async (data) => {
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      navigate('/');
+      await signInWithEmailAndPassword(auth, data.email, data.password);
+      navigate('/profile');
     } catch (err) {
-      setError(err.message);
+      alert('Login failed: ' + err.message);
     }
   };
 
   return (
     <div className="container mx-auto p-4">
       <h2 className="text-2xl font-bold mb-4">Login</h2>
-      {error && <p className="text-red-500">{error}</p>}
-      <div className="max-w-md mx-auto bg-white p-6 rounded shadow">
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email"
-          className="w-full p-2 mb-4 border rounded"
-        />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password"
-          className="w-full p-2 mb-4 border rounded"
-        />
-        <button onClick={handleLogin} className="w-full bg-blue-600 text-white p-2 rounded">
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <div className="mb-4">
+          <label>Email</label>
+          <input
+            {...register('email')}
+            className="w-full p-2 border rounded"
+          />
+          {errors.email && <p className="text-red-500">{errors.email.message}</p>}
+        </div>
+        <div className="mb-4">
+          <label>Password</label>
+          <input
+            type="password"
+            {...register('password')}
+            className="w-full p-2 border rounded"
+          />
+          {errors.password && <p className="text-red-500">{errors.password.message}</p>}
+        </div>
+        <button type="submit" className="bg-blue-600 text-white p-2 rounded">
           Login
         </button>
-      </div>
+      </form>
     </div>
   );
 }

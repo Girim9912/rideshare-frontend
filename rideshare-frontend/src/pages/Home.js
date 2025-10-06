@@ -1,63 +1,24 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import { Link } from 'react-router-dom';
 
-function GoogleMap({ onSelectLocation }) {
-  const mapRef = useRef(null);
-  const pickupInputRef = useRef(null);
-  const dropoffInputRef = useRef(null);
-
-  useEffect(() => {
-    const map = new window.google.maps.Map(mapRef.current, {
-      center: { lat: 37.7749, lng: -122.4194 }, // Default: San Francisco
-      zoom: 12
-    });
-
-    const pickupAutocomplete = new window.google.maps.places.Autocomplete(pickupInputRef.current);
-    const dropoffAutocomplete = new window.google.maps.places.Autocomplete(dropoffInputRef.current);
-
-    pickupAutocomplete.addListener('place_changed', () => {
-      const place = pickupAutocomplete.getPlace();
-      if (place.geometry) {
-        const location = {
-          lat: place.geometry.location.lat(),
-          lng: place.geometry.location.lng(),
-          address: place.formatted_address
-        };
-        onSelectLocation('pickup', location);
-        map.setCenter(location);
-      }
-    });
-
-    dropoffAutocomplete.addListener('place_changed', () => {
-      const place = dropoffAutocomplete.getPlace();
-      if (place.geometry) {
-        const location = {
-          lat: place.geometry.location.lat(),
-          lng: place.geometry.location.lng(),
-          address: place.formatted_address
-        };
-        onSelectLocation('dropoff', location);
-        map.setCenter(location);
-      }
-    });
-  }, [onSelectLocation]);
-
+function Home({ user }) {
   return (
-    <div>
-      <input
-        ref={pickupInputRef}
-        type="text"
-        placeholder="Enter pickup location"
-        className="w-full p-2 mb-2 border rounded"
-      />
-      <input
-        ref={dropoffInputRef}
-        type="text"
-        placeholder="Enter dropoff location"
-        className="w-full p-2 mb-4 border rounded"
-      />
-      <div ref={mapRef} style={{ height: '300px', width: '100%' }}></div>
+    <div className="container mx-auto p-4">
+      <h1 className="text-3xl font-bold mb-4">Welcome to Rideshare</h1>
+      {user ? (
+        <p>
+          Hello, {user.email}!{' '}
+          <Link to="/search-rides" className="text-blue-600">Find a ride</Link> or{' '}
+          <Link to="/create-ride" className="text-blue-600">offer a ride</Link>.
+        </p>
+      ) : (
+        <p>
+          Please <Link to="/login" className="text-blue-600">log in</Link> or{' '}
+          <Link to="/signup" className="text-blue-600">sign up</Link> to get started.
+        </p>
+      )}
     </div>
   );
 }
 
-export default GoogleMap;
+export default Home;

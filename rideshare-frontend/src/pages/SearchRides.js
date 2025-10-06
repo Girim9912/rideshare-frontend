@@ -1,12 +1,38 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { getDatabase, ref, onValue, off } from 'firebase/database';
 import RideSearch from '../components/Ride/RideSearch';
 
 function SearchRides({ user }) {
-  if (!user) return <div className="container mx-auto p-4">Please log in.</div>;
+  const [realtimeUpdates, setRealtimeUpdates] = useState({});
+
+  useEffect(() => {
+    if (!user) return;
+
+    const db = getDatabase();
+    const ridesRef = ref(db, 'rides');
+    
+    // Listen for real-time updates on all rides
+    const unsubscribe = onValue(ridesRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        console.log('Real-time ride updates:', data);
+        setRealtimeUpdates(data);
+      }
+    });
+
+    // Cleanup listener on unmount
+    return () => {
+      off(ridesRef);
+    };
+  }, [user]);
+
+  if (!user) {
+    return <div className="text-center mt-10">Please log in to search rides.</div>;
+  }
+
   return (
-    <div className="container mx-auto p-4">
-      <h1 className="text-3xl font-bold mb-4">Search Rides</h1>
-      <RideSearch user={user} />
+    <div className="map-container">
+      <RideSearch user={user} realtimeUpdates={realtimeUpdates} />
     </div>
   );
 }

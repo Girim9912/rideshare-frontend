@@ -1,12 +1,5 @@
-/** @type {import('tailwindcss').Config} */
-// .eslintrc.js
 module.exports = {
-  extends: ['@react-native'],
-  overrides: [
-    {
-      files: ['**/*.{js,jsx,ts,tsx}'],
-      extends: ['react-app'],
-      plugins: ['react'], // Explicitly define which React plugin to use
-    },
-  ],
+  content: ['./src/**/*.{js,jsx,ts,tsx}'],
+  theme: { extend: {} },
+  plugins: []
 };

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import axios from 'axios';
 import { auth } from '../../firebase';
 import GoogleMap from '../Map/GoogleMap';
+import * as tf from '@tensorflow/tfjs';
 
 const schema = z.object({
   pickup: z.object({
@@ -23,7 +24,7 @@ const schema = z.object({
 });
 
 function CreateRideForm({ user }) {
-  const { register, handleSubmit, formState: { errors }, setValue } = useForm({
+  const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       pickup: { lat: 0, lng: 0, address: '' },
@@ -33,6 +34,27 @@ function CreateRideForm({ user }) {
   });
   const [error, setError] = React.useState(null);
   const [success, setSuccess] = React.useState(null);
+  const [aiETA, setAiETA] = React.useState(null);
+
+  const onSelectLocation = (type, location) => {
+    setValue(type === 'pickup' ? 'pickup' : 'dropoff', location);
+    if (watch('pickup').lat && watch('dropoff').lat) {
+      // Simulate getRouteInfo distanceMeters (in real, fetch from backend or Google)
+      const distanceMeters = 5000;  // Placeholder
+      predictETA(distanceMeters).then(setAiETA);
+    }
+  };
+
+  const predictETA = async (distanceMeters) => {
+    const model = tf.sequential();
+    model.add(tf.layers.dense({ units: 1, inputShape: [1] }));
+    model.compile({ loss: 'meanSquaredError', optimizer: 'sgd' });
+    const xs = tf.tensor2d([1000, 5000, 10000], [3, 1]);  // Distances
+    const ys = tf.tensor2d([5, 15, 25], [3, 1]);  // ETAs in min
+    await model.fit(xs, ys, { epochs: 100 });
+    const eta = model.predict(tf.tensor2d([distanceMeters], [1, 1])).dataSync()[0];
+    return Math.round(eta);
+  };
 
   const onSubmit = async (data) => {
     try {
@@ -46,7 +68,7 @@ function CreateRideForm({ user }) {
         availableSeats: data.availableSeats,
         notes: data.notes
       };
-      await axios.post('http://localhost:8080/rides', payload, {
+      await axios.post('https://rideshare-backend-lusf.onrender.com/rides', payload, {
         headers: { Authorization: `Bearer ${idToken}` }
       });
       setSuccess('Ride created successfully!');
@@ -62,11 +84,10 @@ function CreateRideForm({ user }) {
       <h2 className="text-xl font-bold mb-4">Create Ride</h2>
       {error && <p className="text-red-500">{error}</p>}
       {success && <p className="text-green-500">{success}</p>}
+      {aiETA && <p>AI Predicted ETA: {aiETA} minutes</p>}
       <form onSubmit={handleSubmit(onSubmit)}>
         <GoogleMap
-          onSelectLocation={(type, location) => {
-            setValue(type === 'pickup' ? 'pickup' : 'dropoff', location);
-          }}
+          onSelectLocation={onSelectLocation}
         />
         <div className="mb-4">
           <input

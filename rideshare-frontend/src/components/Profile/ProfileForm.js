@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -13,14 +13,15 @@ const schema = z.object({
     make: z.string().min(1, 'Vehicle make is required'),
     model: z.string().min(1, 'Vehicle model is required'),
     licensePlate: z.string().min(1, 'License plate is required')
-  }).optional()
+  }).optional(),
+  fcmToken: z.string().optional()
 }).refine((data) => !data.isDriver || (data.vehicle && data.vehicle.make && data.vehicle.model && data.vehicle.licensePlate), {
   message: 'Vehicle details are required for drivers',
   path: ['vehicle']
 });
 
 function ProfileForm({ user }) {
-  const { register, handleSubmit, formState: { errors }, watch } = useForm({
+  const { register, handleSubmit, formState: { errors }, watch, reset } = useForm({
     resolver: zodResolver(schema),
     defaultValues: { isDriver: false }
   });
@@ -28,10 +29,25 @@ function ProfileForm({ user }) {
   const [success, setSuccess] = React.useState(null);
   const isDriver = watch('isDriver');
 
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const response = await axios.get('https://rideshare-backend-lusf.onrender.com/profile', {
+          headers: { Authorization: `Bearer ${idToken}` }
+        });
+        reset(response.data);  // Populate form with fetched data
+      } catch (err) {
+        console.error('Fetch profile error:', err);
+      }
+    };
+    fetchProfile();
+  }, [reset]);
+
   const onSubmit = async (data) => {
     try {
       const idToken = await auth.currentUser.getIdToken();
-      await axios.put('http://localhost:8080/profile', data, {
+      await axios.put('https://rideshare-backend-lusf.onrender.com/profile', data, {
         headers: { Authorization: `Bearer ${idToken}` }
       });
       setSuccess('Profile updated successfully!');

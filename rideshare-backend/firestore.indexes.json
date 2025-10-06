@@ -1,4 +1,21 @@
 {
-  "indexes": [],
-  "fieldOverrides": []
+  "indexes": [
+    {
+      "collectionId": "rides",
+      "fields": [
+        {
+          "fieldPath": "coordinates",
+          "arrayConfig": "CONTAINS" 
+        },
+        {
+          "fieldPath": "availableSeats",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ]
 }

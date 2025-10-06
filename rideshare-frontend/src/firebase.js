@@ -1,19 +1,47 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getMessaging, getToken, onMessage } from 'firebase/messaging';
+import { getDatabase } from 'firebase/database';
 
-
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "AIzaSyCzicXnpXFMKu4V3dDMx2JWchTc52RjIcY",
-  authDomain: "ride-mama-6ad7a.firebaseapp.com",
-  projectId: "ride-mama-6ad7a",
-  storageBucket: "ride-mama-6ad7a.firebasestorage.app",
-  messagingSenderId: "935767061932",
-  appId: "1:935767061932:web:a6aab99ef30f0fe82c3609",
-  measurementId: "G-F1GYTWHX72"
+  apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.REACT_APP_FIREBASE_APP_ID,
+  databaseURL: 'https://ride-mama-6ad7a-default-rtdb.firebaseio.com/'
 };
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+export const messaging = getMessaging(app);
+export const realtimeDb = getDatabase(app);
+
+export const getFCMToken = async () => {
+  try {
+    const token = await getToken(messaging, { vapidKey: process.env.REACT_APP_FIREBASE_VAPID_KEY });
+    return token;
+  } catch (err) {
+    console.error('FCM token error:', err);
+    return null;
+  }
+};
+
+export const onMessageListener = () =>
+  new Promise((resolve) => {
+    onMessage(messaging, (payload) => {
+      resolve(payload);
+    });
+  });
+
+export const logIdToken = async () => {
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    console.log('Current ID Token:', token);
+    return token;
+  } catch (err) {
+    console.error('ID token error:', err);
+    return null;
+  }
+};

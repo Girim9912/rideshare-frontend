@@ -1,22 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Rides collection: Authenticated users can read, drivers can write their own rides
     match /rides/{rideId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDriver == true;
       allow update, delete: if request.auth.uid == resource.data.driverId;
     }
-    // RideRequests collection: Riders can create and read their own requests, drivers can read and update requests for their rides
-    match /rideRequests/{requestId} {
-      allow read: if request.auth.uid == resource.data.riderId || 
-                   request.auth.uid == get(/databases/$(database)/documents/rides/$(resource.data.rideId)).data.driverId;
-      allow create: if request.auth != null;
-      allow update: if request.auth.uid == get(/databases/$(database)/documents/rides/$(resource.data.rideId)).data.driverId;
-    }
-    // Users collection: Users can read and write their own profiles
     match /users/{userId} {
-      allow read, write: if request.auth.uid == userId;
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /rideRequests/{requestId} {
+      allow read, write: if request.auth != null;
     }
   }
 }

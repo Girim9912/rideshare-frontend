@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -18,16 +18,24 @@ function RideSearch({ user }) {
     resolver: zodResolver(schema),
     defaultValues: { radiusKm: 10, minSeats: 1 }
   });
-  const [rides, setRides] = React.useState([]);
-  const [error, setError] = React.useState(null);
+  const [rides, setRides] = useState([]);
+  const [error, setError] = useState(null);
+  const [naturalQuery, setNaturalQuery] = useState('');
 
   const onSubmit = async (data) => {
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const response = await axios.get('http://localhost:8080/rides/search', {
-        params: data,
-        headers: { Authorization: `Bearer ${idToken}` }
-      });
+      let response;
+      if (naturalQuery) {
+        response = await axios.post('https://rideshare-backend-lusf.onrender.com/rides/natural-search', { query: naturalQuery }, {
+          headers: { Authorization: `Bearer ${idToken}` }
+        });
+      } else {
+        response = await axios.get('https://rideshare-backend-lusf.onrender.com/rides/search', {
+          params: data,
+          headers: { Authorization: `Bearer ${idToken}` }
+        });
+      }
       setRides(response.data.results);
       setError(null);
     } catch (err) {
@@ -38,7 +46,7 @@ function RideSearch({ user }) {
   const handleRequest = async (rideId) => {
     try {
       const idToken = await auth.currentUser.getIdToken();
-      await axios.post(`http://localhost:8080/rides/${rideId}/request`, { seatsRequested: 1 }, {
+      await axios.post(`https://rideshare-backend-lusf.onrender.com/rides/${rideId}/request`, { seatsRequested: 1 }, {
         headers: { Authorization: `Bearer ${idToken}` }
       });
       alert('Ride request sent!');
@@ -52,7 +60,16 @@ function RideSearch({ user }) {
       <h2 className="text-2xl font-bold mb-4">Search Rides</h2>
       {error && <p className="text-red-500">{error}</p>}
       <form onSubmit={handleSubmit(onSubmit)}>
+        <div className="mb-4">
+          <input
+            type="text"
+            placeholder="Natural search (e.g., rides from NYC to Boston)"
+            onChange={(e) => setNaturalQuery(e.target.value)}
+            className="w-full p-2 mb-4 border rounded"
+          />
+        </div>
         <GoogleMap
+          key="search-ride-map"
           onSelectLocation={(_, location) => {
             setValue('lat', location.lat);
             setValue('lng', location.lng);
